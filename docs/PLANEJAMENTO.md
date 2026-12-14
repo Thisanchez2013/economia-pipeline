@@ -1,0 +1,303 @@
+# Planejamento — Pipeline de Economia e Investimentos
+
+> Nome provisório do repositório: `economia-pipeline` (ver decisão D1).
+> Status: **Fase 0 — Planejamento**
+
+---
+
+## 1. Visão
+
+Uma plataforma de dados que coleta todos os dias indicadores econômicos e dados de fundos de investimento de fontes oficiais brasileiras, organiza tudo em um banco analítico e publica um dashboard que responde perguntas como:
+
+- Quanto o dinheiro rende de verdade (juro real) ao longo do tempo?
+- Quantos fundos de cada categoria batem o CDI?
+- O mercado acerta suas previsões de inflação?
+- Quanto R$ 1.000 aplicados em uma data teriam rendido em cada investimento?
+
+**Objetivo de portfólio:** demonstrar habilidades de Engenharia de Dados — extração de APIs, orquestração, modelagem dimensional, qualidade de dados, testes, CI e deploy.
+
+> Projeto educacional. Não é recomendação de investimento.
+
+---
+
+## 2. Escopo
+
+### MVP (versão 1.0)
+- [ ] Extração diária das séries do Banco Central (Selic, CDI, IPCA, dólar)
+- [ ] Orquestração com Airflow rodando em Docker
+- [ ] Modelagem com dbt (staging → intermediate → marts) e testes de qualidade
+- [ ] Dashboard Streamlit com **Panorama econômico** e **Simulador histórico**
+- [ ] README com diagrama, prints e instruções para rodar
+
+### Versão 2.0
+- [ ] Fundos de investimento (CVM): cadastro e informe diário
+- [ ] Página **Ranking de fundos** no dashboard
+- [ ] Tesouro Direto (preços e taxas)
+- [ ] CI com GitHub Actions
+- [ ] Dashboard público com atualização automática
+
+### Versão 3.0 (opcional)
+- [ ] Expectativas do mercado (Focus) e página **O mercado acerta?**
+- [ ] Alertas (ex.: aviso no Telegram quando a Selic mudar)
+
+### Fora de escopo
+- Ações da bolsa (B3): não há fonte oficial gratuita e estável
+- Recomendações de investimento
+- Dados em tempo real (intraday)
+
+---
+
+## 3. Fontes de dados
+
+> ⚠️ Tudo nesta seção deve ser **validado na Fase 0** (endpoints, formatos e limites podem ter mudado).
+
+### 3.1 Banco Central — SGS (séries temporais)
+- Endpoint: `https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados?formato=json&dataInicial=dd/MM/aaaa&dataFinal=dd/MM/aaaa`
+- Atenção: séries diárias têm **limite de período por consulta** (por volta de 10 anos). A carga histórica precisa ser feita em janelas.
+
+| Série | Código SGS | Frequência | Unidade |
+|---|---|---|---|
+| Meta Selic | 432 | Diária (muda nas reuniões do Copom) | % a.a. |
+| Selic diária | 11 | Diária | % a.d. |
+| CDI | 12 | Diária | % a.d. |
+| IPCA | 433 | Mensal | % no mês |
+| Dólar comercial (venda) | 1 | Diária | R$ |
+| Poupança | 195 *(confirmar)* | Mensal | % no período |
+
+### 3.2 Banco Central — Expectativas (Focus) · v3.0
+- API OData "Olinda": `https://olinda.bcb.gov.br/olinda/servico/Expectativas/versao/v1/odata/`
+- Recurso principal: `ExpectativasMercadoAnuais`
+
+### 3.3 CVM — Fundos de investimento · v2.0
+- Cadastro: `https://dados.cvm.gov.br/dados/FI/CAD/DADOS/cad_fi.csv`
+- Informe diário (cotas e patrimônio): `https://dados.cvm.gov.br/dados/FI/DOC/INF_DIARIO/DADOS/inf_diario_fi_AAAAMM.zip`
+- Atenção: depois da **Resolução CVM 175**, o layout mudou (fundo → classe → subclasse). Conferir as colunas atuais.
+- Volume alto: carregar inicialmente **só os últimos 24 meses**.
+
+### 3.4 Tesouro Direto · v2.0
+- Portal Tesouro Transparente: conjunto "Taxas dos Títulos Ofertados pelo Tesouro Direto" (CSV com histórico de preços e taxas).
+
+---
+
+## 4. Arquitetura
+
+```
+ ┌───────────────┐  ┌──────────┐  ┌──────────────┐
+ │ Banco Central │  │   CVM    │  │   Tesouro    │
+ └───────┬───────┘  └────┬─────┘  └──────┬───────┘
+         └───────────────┼───────────────┘
+                         ▼
+             ┌───────────────────────┐
+             │ extract/ (Python)     │  lógica de extração, testável,
+             │                       │  independente do Airflow
+             └───────────┬───────────┘
+                         ▼
+             ┌───────────────────────┐
+             │ Airflow (DAGs)        │  agenda, retentativas, logs
+             └───────────┬───────────┘
+                         ▼
+             ┌───────────────────────┐
+             │ PostgreSQL            │  schema raw
+             └───────────┬───────────┘
+                         ▼
+             ┌───────────────────────┐
+             │ dbt                   │  staging → intermediate → marts
+             │                       │  + testes de qualidade
+             └───────────┬───────────┘
+                         ▼
+             ┌───────────────────────┐
+             │ Streamlit             │  dashboard
+             └───────────────────────┘
+```
+
+**Princípio central:** o código de extração fica em `extract/` como Python puro. As DAGs só **chamam** essas funções. Assim dá para testar com Pytest, rodar pelo terminal e reaproveitar fora do Airflow (ver D5).
+
+---
+
+## 5. Stack e decisões
+
+| # | Decisão | Escolha | Por quê | Alternativa |
+|---|---|---|---|---|
+| D1 | Nome do repo | `economia-pipeline` *(provisório)* | Descritivo | `radar-economico`, `br-finance-data` |
+| D2 | Linguagem | Python 3.12 | Ecossistema de dados | — |
+| D3 | Gerenciador de pacotes | `uv` | Rápido, lockfile, padrão atual | Poetry, pip + requirements |
+| D4 | Banco | PostgreSQL | Você já conhece; o Airflow também usa | DuckDB (mais simples, só arquivo) |
+| D5 | Orquestração | Airflow 3.x em Docker | Mais pedido em vagas | Prefect, Dagster |
+| D6 | Transformação | dbt-core + dbt-postgres | Padrão do mercado | SQL puro |
+| D7 | Dashboard | Streamlit + Plotly | Python, deploy grátis | Metabase |
+| D8 | Qualidade de código | Ruff + Pytest | Lint e testes rápidos | — |
+| D9 | Deploy público *(v2.0)* | Banco no Neon (Postgres grátis) + GitHub Actions agendado chamando `extract/` + dbt + Streamlit Cloud | Airflow não tem hospedagem grátis; o Airflow continua sendo o orquestrador local | Rodar o dashboard só localmente |
+
+Registre aqui qualquer decisão nova, com a data e o motivo.
+
+---
+
+## 6. Modelo de dados
+
+### 6.1 Camada `raw` (schema `raw`)
+Dado como chegou, mais metadados de carga.
+
+| Tabela | Colunas principais |
+|---|---|
+| `raw.bcb_sgs` | `serie_codigo`, `data`, `valor` (texto), `_carregado_em` |
+| `raw.cvm_cad_fi` | colunas originais do CSV, `_carregado_em` |
+| `raw.cvm_inf_diario` | colunas originais do CSV, `_arquivo_origem`, `_carregado_em` |
+| `raw.tesouro_precos_taxas` | colunas originais do CSV, `_carregado_em` |
+
+### 6.2 Camada `staging` (dbt, materializada como view)
+Limpeza, tipos corretos e nomes padronizados.
+- `stg_bcb__selic_meta`, `stg_bcb__cdi`, `stg_bcb__ipca`, `stg_bcb__dolar`
+- `stg_cvm__fundos`, `stg_cvm__cotas_diarias`
+- `stg_tesouro__titulos`
+
+### 6.3 Camada `intermediate` (dbt)
+- `int_cdi_acumulado`: fator acumulado do CDI dia a dia
+- `int_ipca_acumulado_12m`
+- `int_fundos_retornos`: retorno diário de cada fundo a partir da cota
+
+### 6.4 Camada `marts` (dbt, materializada como tabela)
+
+| Tabela | Grão (uma linha por...) | Uso no dashboard |
+|---|---|---|
+| `dim_calendario` | dia | eixo de tempo, dias úteis |
+| `fct_indicadores_diarios` | dia | Panorama econômico |
+| `fct_juro_real_mensal` | mês | Panorama (juro real) |
+| `fct_simulacao_base` | dia × investimento | Simulador histórico |
+| `dim_fundo` | fundo | Ranking de fundos |
+| `fct_rentabilidade_fundos_mensal` | fundo × mês | Ranking de fundos |
+| `fct_expectativas_vs_realizado` | ano de referência × data da pesquisa | O mercado acerta? |
+
+### 6.5 Testes de qualidade (dbt)
+- `unique` e `not_null` nas chaves de todas as tabelas
+- Sem dias úteis faltando nas séries diárias
+- Valores dentro de faixas plausíveis (ex.: dólar entre 1 e 20, Selic entre 0 e 50)
+- Cota de fundo sempre positiva
+- Freshness: o último dado do BCB tem no máximo 3 dias
+
+---
+
+## 7. DAGs (Airflow)
+
+| DAG | Agenda | Tarefas | Fase |
+|---|---|---|---|
+| `bcb_sgs_diario` | Dias úteis, 20h | extrair cada série (incremental) → carregar raw → `dbt build` | MVP |
+| `bcb_carga_historica` | Manual | carregar todo o histórico em janelas de até 10 anos | MVP |
+| `cvm_fundos` | Diária | baixar o ZIP do mês atual → carregar raw → `dbt build` | v2.0 |
+| `tesouro_direto` | Diária | baixar o CSV → carregar raw → `dbt build` | v2.0 |
+| `bcb_focus_semanal` | Segunda-feira | extrair expectativas → `dbt build` | v3.0 |
+
+**Regras para todas as DAGs:**
+- **Idempotência:** rodar duas vezes não duplica dados (upsert ou delete + insert por período)
+- **Carga incremental:** buscar só a partir do último dado salvo
+- **Retentativas:** 3 tentativas com espera, porque as APIs do governo às vezes falham
+
+---
+
+## 8. Estrutura do repositório
+
+```
+economia-pipeline/
+├── dags/                    # DAGs do Airflow (finas: só chamam extract/)
+├── extract/
+│   ├── bcb.py               # cliente da API SGS
+│   ├── cvm.py
+│   ├── tesouro.py
+│   └── db.py                # conexão e carga no Postgres
+├── dbt/
+│   ├── models/
+│   │   ├── staging/
+│   │   ├── intermediate/
+│   │   └── marts/
+│   ├── tests/
+│   └── dbt_project.yml
+├── dashboard/
+│   ├── app.py
+│   └── pages/
+├── tests/                   # Pytest para extract/
+├── docs/
+│   ├── PLANEJAMENTO.md      # este arquivo
+│   └── arquitetura.png
+├── .github/workflows/       # CI (v2.0)
+├── docker-compose.yml
+├── pyproject.toml
+├── .env.example
+└── README.md
+```
+
+---
+
+## 9. Roteiro
+
+### Fase 0 — Planejamento e validação (≈ 3 dias)
+- [ ] Criar o repositório no GitHub com este documento
+- [x] Testar os endpoints do Banco Central (seção 3.1)
+- [ ] Testar os endpoints da CVM, do Tesouro e do Focus (antes da v2.0)
+- [x] Confirmar os códigos SGS e o limite de período
+- [x] Fechar as decisões da seção 5
+
+**O que a validação do BCB mostrou (14/12/2026):**
+- Os 6 códigos SGS estão corretos, inclusive o 195 (poupança)
+- Séries diárias aceitam no máximo 10 anos por consulta; acima disso a API retorna erro
+- Período sem dados retorna HTTP 404 ("Value(s) not found"), e não uma lista vazia
+- A poupança (195) traz o campo extra `dataFim` e uma linha por data de aniversário
+- A Selic meta (432) tem datas futuras no endpoint `/ultimos/N`; o staging deve filtrar `data <= hoje`
+- A porta 5432 já estava ocupada na máquina de desenvolvimento → Postgres do projeto na 5433
+
+### Fase 1 — Extração do Banco Central (semana 1) ✅
+- [x] Configurar o projeto com `uv`, Ruff e Pytest
+- [x] `docker-compose.yml` com Postgres
+- [x] `extract/bcb.py`: buscar uma série por período, com janelas para períodos longos
+- [x] `extract/db.py`: gravar no `raw.bcb_sgs` de forma idempotente
+- [x] Testes com respostas da API simuladas (18 testes, 3 de integração)
+- [x] Rodar a carga histórica pelo terminal (~35 mil linhas, 6 séries)
+- **Pronto quando:** o histórico das 6 séries está no Postgres e os testes passam
+
+### Fase 2 — Orquestração (semana 2)
+- [ ] Airflow no Docker Compose
+- [ ] DAGs `bcb_carga_historica` e `bcb_sgs_diario`
+- [ ] Carga incremental e retentativas
+- **Pronto quando:** a DAG diária roda sozinha e não duplica dados
+
+### Fase 3 — Modelagem com dbt (semana 3)
+- [ ] Projeto dbt com os modelos de staging, intermediate e marts das seções 6.2 a 6.4 (só BCB)
+- [ ] Testes de qualidade da seção 6.5
+- [ ] `dbt build` como última tarefa da DAG
+- [ ] Gerar a documentação do dbt (`dbt docs`)
+- **Pronto quando:** `dbt build` passa sem erros e os marts estão populados
+
+### Fase 4 — Dashboard e README (semana 4) → **MVP 1.0** 🎉
+- [ ] Streamlit: página Panorama econômico
+- [ ] Streamlit: página Simulador histórico
+- [ ] Diagrama da arquitetura (Excalidraw ou Mermaid)
+- [ ] README completo com prints, como rodar e decisões técnicas
+- [ ] Fixar o repositório no perfil do GitHub
+
+### Fase 5 — v2.0
+- [ ] Fundos da CVM (cadastro + informe diário), Tesouro Direto
+- [ ] Página Ranking de fundos
+- [ ] CI com GitHub Actions (Ruff, Pytest, `dbt build` em banco de teste)
+- [ ] Deploy público (decisão D9)
+
+---
+
+## 10. Riscos
+
+| Risco | Impacto | Como lidar |
+|---|---|---|
+| API do governo fora do ar ou lenta | DAG falha | Retentativas, carga incremental, alerta no log |
+| Mudança no layout dos arquivos da CVM | Pipeline quebra | Testes no dbt, validar colunas na extração |
+| Docker do Airflow pesado (exige ~4 GB de RAM) | Máquina lenta | Subir o Airflow só quando necessário; alternativa: Astro CLI |
+| Volume da CVM | Banco cresce rápido | Começar com 24 meses; agregar antes de publicar |
+| Limite do plano grátis do Neon | Deploy falha | Publicar só os marts agregados |
+| Escopo crescer demais | Projeto não termina | Seguir o MVP; ideias novas vão para a v2.0 ou v3.0 |
+
+---
+
+## 11. Definição de pronto (MVP)
+
+- [ ] `docker compose up` sobe tudo do zero seguindo o README
+- [ ] Dados atualizados automaticamente todo dia útil
+- [ ] `dbt build` passa com todos os testes
+- [ ] `pytest` passa
+- [ ] Dashboard com duas páginas funcionando
+- [ ] README com diagrama, prints e decisões técnicas

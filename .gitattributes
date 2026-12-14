@@ -1,0 +1,3 @@
+# Mantém fim de linha LF (padrão Linux) em todos os arquivos de texto,
+# porque o projeto roda em contêineres Linux (Postgres, Airflow).
+* text=auto eol=lf

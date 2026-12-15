@@ -33,8 +33,8 @@ Uma plataforma de dados que coleta todos os dias indicadores econômicos e dados
 - [ ] Fundos de investimento (CVM): cadastro e informe diário
 - [ ] Página **Ranking de fundos** no dashboard
 - [ ] Tesouro Direto (preços e taxas)
-- [ ] CI com GitHub Actions
-- [ ] Dashboard público com atualização automática
+- [x] CI com GitHub Actions
+- [x] Dashboard público com atualização automática
 
 ### Versão 3.0 (opcional)
 - [ ] Expectativas do mercado (Focus) e página **O mercado acerta?**
@@ -304,7 +304,7 @@ economia-pipeline/
 - [ ] Fundos da CVM (cadastro + informe diário), Tesouro Direto
 - [ ] Página Ranking de fundos
 - [x] CI com GitHub Actions (Ruff, Pytest, `dbt build` em banco de teste, imagens Docker e DAGs) *(15/12/2026)*
-- [ ] Deploy público (decisão D9)
+- [x] Deploy público (decisão D9): workflow agendado + Neon + Streamlit Cloud, usuário só de leitura para o dashboard, guia em `docs/DEPLOY.md` *(15/12/2026)*
 
 ---
 

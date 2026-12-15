@@ -4,7 +4,7 @@
 
 Pipeline de dados que coleta todo dia útil os indicadores econômicos oficiais do Banco Central (Selic, CDI, IPCA, dólar e poupança), modela tudo com dbt, verifica a qualidade dos dados e publica um dashboard com o panorama da economia e um simulador de investimentos.
 
-> 🗺️ Próximos passos: fundos de investimento (CVM), Tesouro Direto, CI e dashboard público. Veja o [planejamento](docs/PLANEJAMENTO.md).
+> 🗺️ Próximos passos: fundos de investimento (CVM) e Tesouro Direto. Veja o [planejamento](docs/PLANEJAMENTO.md).
 
 > ⚠️ Projeto educacional. Não é recomendação de investimento.
 
@@ -165,6 +165,10 @@ docker compose run --rm --no-deps -v "$(pwd):/opt/airflow/project" -w /opt/airfl
 
 > No Git Bash do Windows, rode antes `export MSYS_NO_PATHCONV=1`. Sem isso, o Git Bash converte `/opt/airflow/project` em um caminho do Windows.
 
+### Deploy público
+
+O dashboard público lê de um Postgres no [Neon](https://neon.com), atualizado de segunda a sexta às 20h pelo workflow **Atualizar dados (produção)** do GitHub Actions. O workflow roda o mesmo `extract/` e o mesmo `dbt build` das DAGs, com `--target prod`. O app no Streamlit Community Cloud se conecta com um usuário que só consegue ler os marts. O passo a passo está em [docs/DEPLOY.md](docs/DEPLOY.md).
+
 ## 🧠 Decisões técnicas
 
 - **A lógica fica fora das DAGs.** O código de extração em `extract/` é Python puro, testado com Pytest e executável pelo terminal. As DAGs só definem agenda, retentativas e ordem das tarefas.
@@ -177,6 +181,7 @@ docker compose run --rm --no-deps -v "$(pwd):/opt/airflow/project" -w /opt/airfl
 - **dbt num ambiente Python separado** dentro da imagem do Airflow, para as dependências dos dois não entrarem em conflito.
 - **Taxas compostas, não somadas.** Rendimentos mensais e de 12 meses multiplicam os fatores, `(1 + r₁) × (1 + r₂) − 1`, e o juro real usa a fórmula de Fisher em vez de "CDI − IPCA".
 - **Dia útil = dia com CDI publicado.** Assim o calendário já considera os feriados bancários, sem precisar manter uma lista de feriados.
+- **Airflow local, GitHub Actions na nuvem.** O Airflow não tem hospedagem gratuita. Como a lógica não está nas DAGs, o workflow de produção chama o mesmo código sem duplicar nada.
 - **O dashboard só lê os marts.** Nenhuma regra de negócio é recalculada na interface. A conta do simulador fica em `dashboard/simulacao.py`, separada do Streamlit e testada com Pytest.
 - **O simulador só usa meses fechados** e com IPCA divulgado, para não comparar um mês parcial de CDI com a inflação.
 

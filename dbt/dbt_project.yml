@@ -22,6 +22,14 @@ models:
     marts:
       +schema: marts
       +materialized: table
+      # Em produção, o usuário do dashboard público só pode LER as tabelas finais.
+      # O dbt recria as tabelas a cada execução, então a permissão é reaplicada sempre.
+      +grants:
+        select: "{{ ['leitor_dashboard'] if target.name == 'prod' else [] }}"
+
+# O usuário do dashboard precisa enxergar o schema marts (e só ele).
+on-run-end:
+  - "{% if target.name == 'prod' %}grant usage on schema marts to leitor_dashboard{% endif %}"
 
 seeds:
   economia:

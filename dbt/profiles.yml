@@ -12,3 +12,16 @@ economia:
       dbname: "{{ env_var('POSTGRES_DB', 'economia') }}"
       schema: analytics
       threads: 4
+
+    # Banco na nuvem (Neon), usado pelo GitHub Actions: dbt build --target prod
+    # As credenciais vêm dos secrets do repositório (ver docs/DEPLOY.md).
+    prod:
+      type: postgres
+      host: "{{ env_var('NEON_HOST') }}"
+      port: "{{ env_var('NEON_PORT', '5432') | int }}"
+      user: "{{ env_var('NEON_USER') }}"
+      password: "{{ env_var('NEON_PASSWORD') }}"
+      dbname: "{{ env_var('NEON_DB') }}"
+      sslmode: "{{ env_var('DBT_SSLMODE', 'require') }}"
+      schema: analytics
+      threads: 4

@@ -1,5 +1,7 @@
 # 💰 Economia Pipeline
 
+[![CI](https://github.com/Thisanchez2013/economia-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/Thisanchez2013/economia-pipeline/actions/workflows/ci.yml)
+
 Pipeline de dados que coleta todo dia útil os indicadores econômicos oficiais do Banco Central (Selic, CDI, IPCA, dólar e poupança), modela tudo com dbt, verifica a qualidade dos dados e publica um dashboard com o panorama da economia e um simulador de investimentos.
 
 > 🗺️ Próximos passos: fundos de investimento (CVM), Tesouro Direto, CI e dashboard público. Veja o [planejamento](docs/PLANEJAMENTO.md).
@@ -141,6 +143,18 @@ uv run ruff check .                 # lint
 ```
 
 Os testes do dashboard usam o `AppTest` do Streamlit: abrem as duas páginas com os dados reais, sem navegador, e falham se alguma der erro.
+
+### CI (GitHub Actions)
+
+A cada push na `main` e em cada pull request, dois jobs rodam em paralelo:
+
+| Job | O que faz |
+|---|---|
+| **Lint, testes e dbt** | Ruff, testes unitários, carga de uma amostra fixa de dados reais num Postgres temporário, `dbt build` (51 verificações) e testes de integração do banco e do dashboard |
+| **Imagens Docker e DAGs** | Constrói as imagens do Airflow e do dashboard e roda os testes das DAGs dentro da imagem do Airflow |
+
+- **Amostra fixa em vez da API do BCB.** O CI usa dados reais de 2023 em diante, guardados em `tests/fixtures/`. Assim, uma instabilidade da API do governo não deixa um PR vermelho sem motivo.
+- **Teste de integração pulado é falha no CI.** Localmente, sem banco, esses testes são pulados. No CI (`EXIGIR_INTEGRACAO=1`), um pulo faz o job falhar, para o ✅ nunca aparecer sem que o banco e o dashboard tenham sido testados de verdade.
 
 Os testes das DAGs precisam do Airflow, então rodam dentro do contêiner:
 

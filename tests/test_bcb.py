@@ -91,6 +91,33 @@ class TestBuscarSerie:
         assert len(responses.calls) == len(list(bcb.janelas(date(2000, 1, 1), date(2026, 12, 14))))
 
     @responses.activate
+    def test_resposta_sem_json_e_tentada_de_novo(self):
+        responses.get(URL_CDI, body="")  # 200 com corpo vazio
+        responses.get(URL_CDI, json=[{"data": "10/12/2026", "valor": "0.050788"}])
+        esperas = []
+
+        resultado = bcb._buscar_janela(
+            requests.Session(), 12, date(2026, 12, 10), date(2026, 12, 10), esperar=esperas.append
+        )
+
+        assert resultado == [bcb.Observacao(12, date(2026, 12, 10), "0.050788")]
+        assert esperas == [2]
+
+    @responses.activate
+    def test_resposta_sem_json_persistente_gera_erro_claro(self):
+        responses.get(URL_CDI, body="<html>Serviço indisponível</html>")
+
+        with pytest.raises(bcb.RespostaInvalidaError, match="Série 12"):
+            bcb._buscar_janela(
+                requests.Session(),
+                12,
+                date(2026, 12, 10),
+                date(2026, 12, 10),
+                esperar=lambda _: None,
+            )
+        assert len(responses.calls) == bcb.TENTATIVAS_JSON_INVALIDO
+
+    @responses.activate
     def test_erro_do_servidor_e_propagado(self):
         responses.get(URL_CDI, status=500)
 

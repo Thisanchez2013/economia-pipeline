@@ -1,7 +1,7 @@
 # Planejamento — Pipeline de Economia e Investimentos
 
 > Nome provisório do repositório: `economia-pipeline` (ver decisão D1).
-> Status: **Fase 0 — Planejamento**
+> Status: **Fase 2 concluída** · próxima: Fase 3 (dbt)
 
 ---
 
@@ -252,11 +252,17 @@ economia-pipeline/
 - [x] Rodar a carga histórica pelo terminal (~35 mil linhas, 6 séries)
 - **Pronto quando:** o histórico das 6 séries está no Postgres e os testes passam
 
-### Fase 2 — Orquestração (semana 2)
-- [ ] Airflow no Docker Compose
-- [ ] DAGs `bcb_carga_historica` e `bcb_sgs_diario`
-- [ ] Carga incremental e retentativas
+### Fase 2 — Orquestração (semana 2) ✅
+- [x] Airflow 3.4.1 no Docker Compose (LocalExecutor, ~1 GB de memória)
+- [x] DAGs `bcb_carga_historica` e `bcb_sgs_diario`
+- [x] Carga incremental e retentativas
+- [x] Testes de integridade das DAGs (rodam dentro do contêiner do Airflow)
 - **Pronto quando:** a DAG diária roda sozinha e não duplica dados
+
+**O que apareceu na primeira execução real (14/12/2026):**
+- A API do BCB respondeu uma vez HTTP 200 **sem JSON válido** na série do dólar. A retentativa do Airflow resolveu, e o cliente (`extract/bcb.py`) passou a tentar de novo esse caso por conta própria, com um erro claro se continuar.
+- Ao ser ativada, a DAG diária executou sozinha o último dia útil agendado (11/12). É o comportamento esperado com `catchup=False`.
+- No Airflow 3, `DagBag` não aceita mais `include_examples` e o horário fica em `dag.schedule`.
 
 ### Fase 3 — Modelagem com dbt (semana 3)
 - [ ] Projeto dbt com os modelos de staging, intermediate e marts das seções 6.2 a 6.4 (só BCB)

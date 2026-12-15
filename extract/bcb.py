@@ -5,8 +5,10 @@ Comportamentos da API que este módulo trata:
 - Séries diárias aceitam no máximo 10 anos por consulta -> buscamos em janelas.
 - Período sem dados responde HTTP 404 ("Value(s) not found") -> lista vazia.
 - Algumas séries (poupança) trazem o campo extra "dataFim".
+- Sob carga, às vezes responde HTTP 200 sem JSON válido -> tentamos de novo.
 """
 
+import time
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -19,6 +21,7 @@ URL_SGS = "https://api.bcb.gov.br/dados/serie/bcdata.sgs.{codigo}/dados"
 FORMATO_DATA = "%d/%m/%Y"
 ANOS_POR_JANELA = 5  # abaixo do limite de 10 anos da API, com folga
 TIMEOUT_SEGUNDOS = 60
+TENTATIVAS_JSON_INVALIDO = 3
 
 
 @dataclass(frozen=True)
@@ -71,22 +74,44 @@ def _parse_item(codigo: int, item: dict) -> Observacao:
     )
 
 
+class RespostaInvalidaError(Exception):
+    """A API respondeu HTTP 200, mas sem um JSON válido."""
+
+
 def _buscar_janela(
-    sessao: requests.Session, codigo: int, inicio: date, fim: date
+    sessao: requests.Session,
+    codigo: int,
+    inicio: date,
+    fim: date,
+    tentativas: int = TENTATIVAS_JSON_INVALIDO,
+    esperar=time.sleep,
 ) -> list[Observacao]:
-    resposta = sessao.get(
-        URL_SGS.format(codigo=codigo),
-        params={
-            "formato": "json",
-            "dataInicial": inicio.strftime(FORMATO_DATA),
-            "dataFinal": fim.strftime(FORMATO_DATA),
-        },
-        timeout=TIMEOUT_SEGUNDOS,
-    )
-    if resposta.status_code == 404 and "not found" in resposta.text.lower():
-        return []  # período sem dados (ex.: fim de semana)
-    resposta.raise_for_status()
-    return [_parse_item(codigo, item) for item in resposta.json()]
+    for tentativa in range(1, tentativas + 1):
+        resposta = sessao.get(
+            URL_SGS.format(codigo=codigo),
+            params={
+                "formato": "json",
+                "dataInicial": inicio.strftime(FORMATO_DATA),
+                "dataFinal": fim.strftime(FORMATO_DATA),
+            },
+            timeout=TIMEOUT_SEGUNDOS,
+        )
+        if resposta.status_code == 404 and "not found" in resposta.text.lower():
+            return []  # período sem dados (ex.: fim de semana)
+        resposta.raise_for_status()
+        try:
+            dados = resposta.json()
+        except requests.JSONDecodeError:
+            # Sob carga, a API às vezes responde 200 com corpo vazio ou HTML.
+            if tentativa < tentativas:
+                esperar(2**tentativa)
+                continue
+            raise RespostaInvalidaError(
+                f"Série {codigo} ({inicio} a {fim}): resposta sem JSON válido após "
+                f"{tentativas} tentativas. Início do corpo: {resposta.text[:200]!r}"
+            ) from None
+        return [_parse_item(codigo, item) for item in dados]
+    raise AssertionError("inalcançável")
 
 
 def buscar_serie(

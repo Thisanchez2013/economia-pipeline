@@ -1,7 +1,7 @@
 # Planejamento — Pipeline de Economia e Investimentos
 
 > Nome provisório do repositório: `economia-pipeline` (ver decisão D1).
-> Status: **Fase 2 concluída** · próxima: Fase 3 (dbt)
+> Status: **Fase 3 concluída** · próxima: Fase 4 (dashboard)
 
 ---
 
@@ -123,10 +123,14 @@ Uma plataforma de dados que coleta todos os dias indicadores econômicos e dados
 | D3 | Gerenciador de pacotes | `uv` | Rápido, lockfile, padrão atual | Poetry, pip + requirements |
 | D4 | Banco | PostgreSQL | Você já conhece; o Airflow também usa | DuckDB (mais simples, só arquivo) |
 | D5 | Orquestração | Airflow 3.x em Docker | Mais pedido em vagas | Prefect, Dagster |
-| D6 | Transformação | dbt-core + dbt-postgres | Padrão do mercado | SQL puro |
+| D6 | Transformação | dbt-core 1.12 + dbt-postgres 1.11 | Padrão do mercado. O dbt 2 ainda não suporta Postgres *(15/12/2026)* | SQL puro |
 | D7 | Dashboard | Streamlit + Plotly | Python, deploy grátis | Metabase |
 | D8 | Qualidade de código | Ruff + Pytest | Lint e testes rápidos | — |
 | D9 | Deploy público *(v2.0)* | Banco no Neon (Postgres grátis) + GitHub Actions agendado chamando `extract/` + dbt + Streamlit Cloud | Airflow não tem hospedagem grátis; o Airflow continua sendo o orquestrador local | Rodar o dashboard só localmente |
+
+| D10 | Modelos mensais *(15/12/2026)* | Uma tabela só, `fct_indicadores_mensais`, no lugar de `fct_juro_real_mensal` e `fct_simulacao_base` | Mesmo grão (mês); o simulador usa os índices acumulados (`indice_cdi`, `indice_poupanca`, `indice_ipca`) | Duas tabelas |
+| D11 | Staging do BCB *(15/12/2026)* | Um modelo só (`stg_bcb__sgs`) + seed com o catálogo de séries | As 6 séries têm a mesma estrutura | Um modelo por série |
+| D12 | Unidades *(15/12/2026)* | Taxas em %, com sufixo `_pct` (`_aa` ao ano, `_ad` ao dia) | Lê direto no dashboard, sem conversão | Frações (0,1375) |
 
 Registre aqui qualquer decisão nova, com a data e o motivo.
 
@@ -146,23 +150,24 @@ Dado como chegou, mais metadados de carga.
 
 ### 6.2 Camada `staging` (dbt, materializada como view)
 Limpeza, tipos corretos e nomes padronizados.
-- `stg_bcb__selic_meta`, `stg_bcb__cdi`, `stg_bcb__ipca`, `stg_bcb__dolar`
-- `stg_cvm__fundos`, `stg_cvm__cotas_diarias`
-- `stg_tesouro__titulos`
+- ✅ `stg_bcb__sgs`: todas as séries do BCB, com o nome vindo do seed `bcb_series` (ver D11)
+- `stg_cvm__fundos`, `stg_cvm__cotas_diarias` *(v2.0)*
+- `stg_tesouro__titulos` *(v2.0)*
 
 ### 6.3 Camada `intermediate` (dbt)
-- `int_cdi_acumulado`: fator acumulado do CDI dia a dia
-- `int_ipca_acumulado_12m`
-- `int_fundos_retornos`: retorno diário de cada fundo a partir da cota
+- ✅ `int_bcb__indicadores_diarios`: séries diárias pivotadas
+- ✅ `int_bcb__cdi_mensal`: CDI do mês, compondo as taxas diárias
+- ✅ `int_bcb__poupanca_mensal`: rendimento do aniversário no dia 1
+- ✅ `int_bcb__ipca_mensal`
+- `int_fundos_retornos`: retorno diário de cada fundo a partir da cota *(v2.0)*
 
 ### 6.4 Camada `marts` (dbt, materializada como tabela)
 
 | Tabela | Grão (uma linha por...) | Uso no dashboard |
 |---|---|---|
-| `dim_calendario` | dia | eixo de tempo, dias úteis |
-| `fct_indicadores_diarios` | dia | Panorama econômico |
-| `fct_juro_real_mensal` | mês | Panorama (juro real) |
-| `fct_simulacao_base` | dia × investimento | Simulador histórico |
+| ✅ `dim_calendario` | dia | eixo de tempo, dias úteis |
+| ✅ `fct_indicadores_diarios` | dia útil | Panorama econômico |
+| ✅ `fct_indicadores_mensais` | mês | Panorama (juro real) e Simulador histórico (ver D10) |
 | `dim_fundo` | fundo | Ranking de fundos |
 | `fct_rentabilidade_fundos_mensal` | fundo × mês | Ranking de fundos |
 | `fct_expectativas_vs_realizado` | ano de referência × data da pesquisa | O mercado acerta? |
@@ -170,9 +175,12 @@ Limpeza, tipos corretos e nomes padronizados.
 ### 6.5 Testes de qualidade (dbt)
 - `unique` e `not_null` nas chaves de todas as tabelas
 - Sem dias úteis faltando nas séries diárias
-- Valores dentro de faixas plausíveis (ex.: dólar entre 1 e 20, Selic entre 0 e 50)
-- Cota de fundo sempre positiva
-- Freshness: o último dado do BCB tem no máximo 3 dias
+- Valores dentro de faixas plausíveis (ex.: dólar entre 1 e 10, Selic entre 1 e 30)
+- CDI próximo da meta Selic (até 1,5 ponto de diferença)
+- Mês em andamento sem acumulado de 12 meses do CDI
+- Testes unitários das contas (composição do CDI, aniversário da poupança)
+- Cota de fundo sempre positiva *(v2.0)*
+- Freshness: alerta após 3 dias sem carga, erro após 7
 
 ---
 
@@ -264,12 +272,18 @@ economia-pipeline/
 - Ao ser ativada, a DAG diária executou sozinha o último dia útil agendado (11/12). É o comportamento esperado com `catchup=False`.
 - No Airflow 3, `DagBag` não aceita mais `include_examples` e o horário fica em `dag.schedule`.
 
-### Fase 3 — Modelagem com dbt (semana 3)
-- [ ] Projeto dbt com os modelos de staging, intermediate e marts das seções 6.2 a 6.4 (só BCB)
-- [ ] Testes de qualidade da seção 6.5
-- [ ] `dbt build` como última tarefa da DAG
-- [ ] Gerar a documentação do dbt (`dbt docs`)
+### Fase 3 — Modelagem com dbt (semana 3) ✅
+- [x] Projeto dbt com os modelos de staging, intermediate e marts das seções 6.2 a 6.4 (só BCB)
+- [x] Testes de qualidade da seção 6.5 (51 verificações, incluindo 2 testes unitários)
+- [x] `dbt build` como última tarefa da DAG (imagem própria do Airflow com dbt)
+- [x] Gerar a documentação do dbt (`dbt docs`)
 - **Pronto quando:** `dbt build` passa sem erros e os marts estão populados
+
+**O que apareceu na Fase 3 (15/12/2026):**
+- Os números conferem com os oficiais: IPCA 2024 = 4,83%, CDI 2024 = 10,88%, dólar em 31/12/2024 = R$ 6,1923; 2025 teve 252 dias úteis.
+- O mês corrente mostrava um "CDI de 12 meses" calculado com o mês pela metade. Agora o acumulado só aparece em mês fechado, protegido por um teste (`assert_mes_aberto_sem_acumulado_cdi`).
+- Nos testes unitários, valores decimais esperados vão entre aspas no YAML (`"3.020000"`). Sem aspas, o YAML descarta os zeros e a comparação falha.
+- A janela de freshness usa a data da carga (`_carregado_em`), e não a data do dado.
 
 ### Fase 4 — Dashboard e README (semana 4) → **MVP 1.0** 🎉
 - [ ] Streamlit: página Panorama econômico

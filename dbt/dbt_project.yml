@@ -1,0 +1,28 @@
+name: economia
+version: "1.0.0"
+profile: economia
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+
+clean-targets: ["target", "logs"]
+
+# Cada camada vai para o seu schema no Postgres: staging, intermediate e marts.
+# (ver macros/generate_schema_name.sql)
+models:
+  economia:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: view
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  economia:
+    +schema: staging

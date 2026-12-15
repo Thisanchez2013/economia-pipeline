@@ -10,7 +10,9 @@
 # Tudo:                               docker compose up -d
 
 x-airflow-common: &airflow-common
-  image: apache/airflow:3.4.1-python3.12
+  # Airflow + dbt (ver Dockerfile)
+  build: .
+  image: economia-airflow:3.4.1
   environment: &airflow-common-env
     # LocalExecutor: executa as tarefas no próprio scheduler.
     # Suficiente para este projeto e bem mais leve que Celery + Redis.
@@ -29,9 +31,22 @@ x-airflow-common: &airflow-common
     PYTHONPATH: /opt/airflow/project
     # Conexão com o banco do projeto, usada por extract/db.py
     DATABASE_URL: postgresql://${POSTGRES_USER:-economia}:${POSTGRES_PASSWORD:-economia}@postgres:5432/${POSTGRES_DB:-economia}
+    # dbt: mesmo banco, acessado pela rede interna do Docker
+    DBT_HOST: postgres
+    DBT_PORT: "5432"
+    POSTGRES_USER: ${POSTGRES_USER:-economia}
+    POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-economia}
+    POSTGRES_DB: ${POSTGRES_DB:-economia}
+    DBT_BIN: /opt/dbt-venv/bin/dbt
+    DBT_PROJECT_DIR: /opt/airflow/project/dbt
+    DBT_PROFILES_DIR: /opt/airflow/project/dbt
+    # Arquivos gerados pelo dbt ficam dentro do contêiner, fora da pasta do projeto
+    DBT_TARGET_PATH: /tmp/dbt/target
+    DBT_LOG_PATH: /tmp/dbt/logs
   volumes:
     - ./dags:/opt/airflow/dags
     - ./extract:/opt/airflow/project/extract
+    - ./dbt:/opt/airflow/project/dbt
     - airflow_logs:/opt/airflow/logs
   user: "50000:0"
   depends_on: &airflow-common-depends-on

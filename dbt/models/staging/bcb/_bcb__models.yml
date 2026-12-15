@@ -1,0 +1,22 @@
+models:
+  - name: stg_bcb__sgs
+    description: >
+      Séries do Banco Central tipadas e nomeadas. Os valores seguem a unidade
+      publicada pelo BCB (ver coluna `unidade`). Datas futuras são descartadas.
+    data_tests:
+      - combinacao_unica:
+          arguments:
+            colunas: [serie_codigo, data]
+    columns:
+      - name: serie_codigo
+        data_tests: [not_null]
+      - name: serie_nome
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [selic_meta, selic_diaria, cdi, dolar_venda, ipca, poupanca]
+      - name: data
+        data_tests: [not_null]
+      - name: valor
+        data_tests: [not_null]

@@ -48,18 +48,52 @@ Depois:
 | `bcb_sgs_diario` | Dias úteis, 20h (Brasília) | Carga incremental das 6 séries do Banco Central |
 | `bcb_carga_historica` | Manual | Recarrega o histórico completo, desde 2000 |
 
-As duas criam as tabelas e depois carregam uma série por tarefa, com até 2 tarefas em paralelo e 3 retentativas em caso de falha da API.
+Fluxo das duas DAGs:
+
+```
+criar_tabelas → carregar_<série> (6 tarefas, até 2 em paralelo) → dbt_build
+```
+
+As cargas têm 3 retentativas em caso de falha da API. O `dbt_build` transforma os dados e roda todos os testes de qualidade: se algum falhar, a tarefa falha e o problema aparece no Airflow.
 
 ### Sem o Airflow
 
-A extração também roda direto pelo terminal. É o mesmo código que as DAGs chamam:
+Extração e transformação também rodam direto pelo terminal. É o mesmo código que as DAGs chamam:
 
 ```bash
 docker compose up -d postgres              # só o banco
 uv sync
 uv run python -m extract.load --historico  # histórico completo
 uv run python -m extract.load              # só os dados novos
+
+cd dbt
+uv run dbt build --profiles-dir .          # modelos + testes de qualidade
+uv run dbt docs generate --profiles-dir . && uv run dbt docs serve --profiles-dir .  # documentação
 ```
+
+## 🧱 Modelagem (dbt)
+
+Os dados passam por três camadas, cada uma em um schema do Postgres:
+
+| Camada | Schema | Modelos | O que faz |
+|---|---|---|---|
+| Staging | `staging` | `stg_bcb__sgs` | Tipos corretos, nome de cada série, descarta datas futuras |
+| Intermediate | `intermediate` | `int_bcb__indicadores_diarios`, `int_bcb__cdi_mensal`, `int_bcb__poupanca_mensal`, `int_bcb__ipca_mensal` | Pivota as séries diárias e calcula os rendimentos mensais |
+| Marts | `marts` | `fct_indicadores_diarios`, `fct_indicadores_mensais`, `dim_calendario` | Tabelas finais, prontas para o dashboard |
+
+**Principais tabelas:**
+- **`fct_indicadores_diarios`**: Selic meta, CDI diário e anualizado, dólar e o fator acumulado do CDI em cada dia útil
+- **`fct_indicadores_mensais`**: rendimento de CDI, poupança e IPCA no mês e em 12 meses, juro real e índices acumulados para simular investimentos
+- **`dim_calendario`**: todos os dias desde 2000, com a marcação de dias úteis bancários
+
+**Qualidade dos dados (51 verificações a cada execução):**
+- Chaves únicas e sem nulos em todas as tabelas
+- Valores dentro de faixas plausíveis (ex.: dólar entre R$ 1 e R$ 10, Selic entre 1% e 30%)
+- Nenhum buraco maior que 5 dias corridos entre dias úteis
+- CDI sempre próximo da meta Selic
+- Mês em andamento sem acumulado de 12 meses (o valor seria parcial)
+- Atualização dos dados brutos: alerta após 3 dias sem carga, erro após 7
+- **Testes unitários** das contas: composição das taxas diárias do CDI e regra do aniversário da poupança
 
 ## 🧪 Testes
 
@@ -76,6 +110,8 @@ docker compose run --rm --no-deps -v "$(pwd):/opt/airflow/project" -w /opt/airfl
   airflow-scheduler bash -c "pip install -q pytest responses && python -m pytest -p no:cacheprovider tests/"
 ```
 
+> No Git Bash do Windows, rode antes `export MSYS_NO_PATHCONV=1`. Sem isso, o Git Bash converte `/opt/airflow/project` em um caminho do Windows.
+
 ## 🧠 Decisões técnicas
 
 - **A lógica fica fora das DAGs.** O código de extração em `extract/` é Python puro, testado com Pytest e executável pelo terminal. As DAGs só definem agenda, retentativas e ordem das tarefas.
@@ -84,6 +120,10 @@ docker compose run --rm --no-deps -v "$(pwd):/opt/airflow/project" -w /opt/airfl
 - **Consultas em janelas de 5 anos.** A API do Banco Central recusa mais de 10 anos por consulta em séries diárias.
 - **LocalExecutor no Airflow.** Para um pipeline deste tamanho, ele é suficiente e evita o Celery e o Redis, deixando o ambiente com cerca de 1 GB de memória.
 - **Bancos separados.** Os metadados do Airflow ficam em um Postgres próprio, separados dos dados do projeto.
+- **dbt Core 1.12, e não o dbt 2.** O dbt 2 ainda não tem suporte a PostgreSQL. A versão 1 segue com suporte completo.
+- **dbt num ambiente Python separado** dentro da imagem do Airflow, para as dependências dos dois não entrarem em conflito.
+- **Taxas compostas, não somadas.** Rendimentos mensais e de 12 meses multiplicam os fatores, `(1 + r₁) × (1 + r₂) − 1`, e o juro real usa a fórmula de Fisher em vez de "CDI − IPCA".
+- **Dia útil = dia com CDI publicado.** Assim o calendário já considera os feriados bancários, sem precisar manter uma lista de feriados.
 
 Mais detalhes em [docs/PLANEJAMENTO.md](docs/PLANEJAMENTO.md).
 

@@ -1,0 +1,7 @@
+codigo,nome,frequencia,unidade,descricao
+432,selic_meta,diaria,% a.a.,Meta da taxa Selic definida pelo Copom
+11,selic_diaria,diaria,% a.d.,Taxa Selic efetiva diária
+12,cdi,diaria,% a.d.,Taxa DI (CDI) diária
+1,dolar_venda,diaria,R$,Dólar comercial (venda)
+433,ipca,mensal,% no mês,IPCA: inflação oficial
+195,poupanca,diaria,% no período,Rentabilidade da poupança por data de aniversário

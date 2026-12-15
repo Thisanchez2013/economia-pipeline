@@ -1,0 +1,61 @@
+models:
+  - name: int_bcb__indicadores_diarios
+    description: Séries diárias do BCB pivotadas, uma coluna por indicador.
+    columns:
+      - name: data
+        data_tests: [unique, not_null]
+
+  - name: int_bcb__cdi_mensal
+    description: CDI acumulado em cada mês, compondo as taxas diárias.
+    columns:
+      - name: mes
+        data_tests: [unique, not_null]
+      - name: dias_uteis
+        data_tests:
+          - valor_entre:
+              arguments: { min: 1, max: 23 }
+
+  - name: int_bcb__poupanca_mensal
+    description: Rendimento mensal da poupança (aniversário no dia 1).
+    columns:
+      - name: mes
+        data_tests: [unique, not_null]
+
+  - name: int_bcb__ipca_mensal
+    description: Variação mensal do IPCA.
+    columns:
+      - name: mes
+        data_tests: [unique, not_null]
+
+unit_tests:
+  - name: cdi_mensal_compoe_as_taxas_diarias
+    description: >
+      1% e 2% em dias seguidos rendem 3,02% no mês (1,01 × 1,02 − 1), e não 3%.
+      Outras séries são ignoradas.
+    model: int_bcb__cdi_mensal
+    given:
+      - input: ref('stg_bcb__sgs')
+        rows:
+          - { serie_nome: cdi, data: 2026-01-02, valor: 1.0 }
+          - { serie_nome: cdi, data: 2026-01-05, valor: 2.0 }
+          - { serie_nome: cdi, data: 2026-02-02, valor: 0.5 }
+          - { serie_nome: dolar_venda, data: 2026-01-02, valor: 5.5 }
+    expect:
+      rows:
+        # Entre aspas para manter as 6 casas decimais do round(..., 6):
+        # sem aspas, o YAML lê 3.020000 como 3.02 e a comparação falha.
+        - { mes: 2026-01-01, dias_uteis: 2, cdi_mes_pct: "3.020000" }
+        - { mes: 2026-02-01, dias_uteis: 1, cdi_mes_pct: "0.500000" }
+
+  - name: poupanca_usa_so_o_aniversario_do_dia_1
+    description: Aniversários de outros dias do mês não entram no rendimento mensal.
+    model: int_bcb__poupanca_mensal
+    given:
+      - input: ref('stg_bcb__sgs')
+        rows:
+          - { serie_nome: poupanca, data: 2026-03-01, valor: 0.6 }
+          - { serie_nome: poupanca, data: 2026-03-15, valor: 0.9 }
+          - { serie_nome: cdi, data: 2026-03-02, valor: 0.05 }
+    expect:
+      rows:
+        - { mes: 2026-03-01, poupanca_mes_pct: 0.6 }

@@ -41,11 +41,22 @@ def test_tabelas_sao_criadas_antes_das_cargas(dagbag, dag_id):
     assert criar.downstream_task_ids == {t for t in dag.task_ids if t.startswith("carregar_")}
 
 
+@pytest.mark.parametrize("dag_id", ["bcb_sgs_diario", "bcb_carga_historica"])
+def test_dbt_roda_depois_de_todas_as_cargas(dagbag, dag_id):
+    dag = dagbag.get_dag(dag_id)
+    dbt = dag.get_task("dbt_build")
+    assert dbt.upstream_task_ids == {t for t in dag.task_ids if t.startswith("carregar_")}
+    assert dbt.downstream_task_ids == set()
+
+
 def test_dag_diaria_roda_em_dias_uteis_com_retentativas(dagbag):
     dag = dagbag.get_dag("bcb_sgs_diario")
     assert dag.schedule == "0 20 * * 1-5"
     assert dag.catchup is False
-    assert all(t.retries == 3 for t in dag.tasks)
+    # As cargas falam com a API do BCB e têm 3 retentativas;
+    # o dbt tem só 1, porque um teste de qualidade falhando não se resolve tentando de novo.
+    for tarefa in dag.tasks:
+        assert tarefa.retries == (1 if tarefa.task_id == "dbt_build" else 3)
 
 
 def test_carga_historica_so_roda_manualmente(dagbag):

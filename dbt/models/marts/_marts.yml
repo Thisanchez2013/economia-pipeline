@@ -1,0 +1,70 @@
+models:
+  - name: fct_indicadores_diarios
+    description: >
+      Selic meta, CDI (diário e anualizado), dólar e o fator acumulado do CDI
+      em cada dia útil. Usada na página "Panorama econômico".
+    columns:
+      - name: data
+        description: Dia útil (dia com CDI publicado).
+        data_tests: [unique, not_null]
+      - name: selic_meta_aa_pct
+        description: Meta Selic vigente, em % ao ano.
+        data_tests:
+          - not_null
+          - valor_entre:
+              arguments: { min: 1, max: 30 }
+      - name: cdi_ad_pct
+        description: CDI do dia, em % ao dia.
+        data_tests: [not_null]
+      - name: cdi_aa_pct
+        description: CDI anualizado (252 dias úteis), em % ao ano.
+        data_tests:
+          - valor_entre:
+              arguments: { min: 1, max: 30 }
+      - name: dolar_venda
+        description: Dólar comercial (venda), em R$. Pode faltar em alguns dias.
+        data_tests:
+          - valor_entre:
+              arguments: { min: 1, max: 10 }
+      - name: cdi_fator_acumulado
+        description: Valor de R$ 1 aplicado no CDI desde o início da série.
+        data_tests: [not_null]
+
+  - name: fct_indicadores_mensais
+    description: >
+      Indicadores mensais: rendimentos, inflação, acumulados de 12 meses, juro real
+      e índices acumulados. Usada no "Panorama econômico" e no "Simulador histórico".
+    columns:
+      - name: mes
+        description: Primeiro dia do mês de referência.
+        data_tests: [unique, not_null]
+      - name: mes_fechado
+        description: >
+          Falso para o mês corrente. Nele, o CDI do mês e o índice acumulado vão só até o
+          último dia útil publicado, e o CDI de 12 meses fica nulo.
+      - name: cdi_12m_pct
+        description: CDI acumulado nos últimos 12 meses. Nulo no mês corrente.
+      - name: cdi_mes_pct
+        data_tests:
+          - valor_entre:
+              arguments: { min: 0, max: 3 }
+      - name: ipca_mes_pct
+        description: Variação do IPCA no mês. Pode ser negativa (deflação).
+        data_tests:
+          - valor_entre:
+              arguments: { min: -2, max: 5 }
+      - name: ipca_12m_pct
+        description: IPCA acumulado nos últimos 12 meses.
+      - name: juro_real_12m_pct
+        description: CDI acima da inflação nos últimos 12 meses, pela fórmula de Fisher.
+        data_tests:
+          - valor_entre:
+              arguments: { min: -15, max: 25 }
+      - name: indice_cdi
+        description: Valor acumulado de R$ 1 no CDI desde o primeiro mês da série.
+
+  - name: dim_calendario
+    description: Calendário de 2000 até hoje, com a marcação de dias úteis bancários.
+    columns:
+      - name: data
+        data_tests: [unique, not_null]

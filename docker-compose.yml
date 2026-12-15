@@ -5,6 +5,7 @@
 #   airflow-apiserver   -> interface web: http://localhost:8080 (airflow / airflow)
 #   airflow-scheduler   -> agenda e executa as tarefas (LocalExecutor)
 #   airflow-dag-processor -> lê os arquivos da pasta dags/
+#   dashboard           -> dashboard Streamlit: http://localhost:8501
 #
 # Só o banco (para rodar os testes):  docker compose up -d postgres
 # Tudo:                               docker compose up -d
@@ -58,7 +59,6 @@ x-airflow-common: &airflow-common
 services:
   postgres:
     image: postgres:16
-    container_name: economia-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-economia}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-economia}
@@ -144,6 +144,33 @@ services:
       <<: *airflow-common-depends-on
       airflow-init:
         condition: service_completed_successfully
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: dashboard/Dockerfile
+    image: economia-dashboard:latest
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-economia}:${POSTGRES_PASSWORD:-economia}@postgres:5432/${POSTGRES_DB:-economia}
+    ports:
+      - "8501:8501"
+    volumes:
+      # Editar os arquivos do dashboard atualiza o app sem reconstruir a imagem
+      - ./dashboard:/app/dashboard
+    command:
+      - /opt/venv/bin/streamlit
+      - run
+      - dashboard/app.py
+      - --server.address=0.0.0.0
+      - --server.port=8501
+      - --server.runOnSave=true
+      - --server.fileWatcherType=poll  # necessário para ver alterações feitas no Windows
+      - --browser.gatherUsageStats=false
+      - --client.toolbarMode=minimal  # esconde o botão "Deploy" e o menu de desenvolvedor
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
   postgres_data:

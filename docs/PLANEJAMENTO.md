@@ -1,7 +1,7 @@
 # Planejamento — Pipeline de Economia e Investimentos
 
 > Nome provisório do repositório: `economia-pipeline` (ver decisão D1).
-> Status: **Fase 3 concluída** · próxima: Fase 4 (dashboard)
+> Status: **MVP 1.0 concluído** 🎉 (Fases 1 a 4) · próxima: Fase 5 (v2.0)
 
 ---
 
@@ -286,11 +286,19 @@ economia-pipeline/
 - A janela de freshness usa a data da carga (`_carregado_em`), e não a data do dado.
 
 ### Fase 4 — Dashboard e README (semana 4) → **MVP 1.0** 🎉
-- [ ] Streamlit: página Panorama econômico
-- [ ] Streamlit: página Simulador histórico
-- [ ] Diagrama da arquitetura (Excalidraw ou Mermaid)
-- [ ] README completo com prints, como rodar e decisões técnicas
+- [x] Streamlit: página Panorama econômico
+- [x] Streamlit: página Simulador histórico
+- [x] Dashboard no `docker compose` (http://localhost:8501)
+- [x] Diagrama da arquitetura (Mermaid, desenhado pelo próprio GitHub)
+- [x] README com como rodar e decisões técnicas
+- [x] Prints do dashboard no README (`docs/img/panorama.png` e `docs/img/simulador.png`)
 - [ ] Fixar o repositório no perfil do GitHub
+
+**O que apareceu na Fase 4 (15/12/2026):**
+- O teste de instalação do zero (cópia do projeto com volumes vazios) achou um bug: o dashboard aberto antes da primeira carga mostrava um erro do Postgres. Agora mostra um aviso com o que fazer, e o erro não entra no cache (senão o aviso ficaria por até 1 hora depois da carga).
+- Do zero: tudo saudável em ~50 s, e a carga histórica completa termina em poucos minutos.
+- O simulador só usa meses fechados e com IPCA divulgado.
+- O `container_name` fixo do Postgres foi removido: ele impedia subir uma segunda cópia do projeto para testes.
 
 ### Fase 5 — v2.0
 - [ ] Fundos da CVM (cadastro + informe diário), Tesouro Direto
@@ -315,9 +323,9 @@ economia-pipeline/
 
 ## 11. Definição de pronto (MVP)
 
-- [ ] `docker compose up` sobe tudo do zero seguindo o README
-- [ ] Dados atualizados automaticamente todo dia útil
-- [ ] `dbt build` passa com todos os testes
-- [ ] `pytest` passa
-- [ ] Dashboard com duas páginas funcionando
-- [ ] README com diagrama, prints e decisões técnicas
+- [x] `docker compose up` sobe tudo do zero seguindo o README *(testado em 15/12/2026 com volumes vazios)*
+- [x] Dados atualizados automaticamente todo dia útil
+- [x] `dbt build` passa com todos os testes
+- [x] `pytest` passa
+- [x] Dashboard com duas páginas funcionando
+- [x] README com diagrama, prints e decisões técnicas

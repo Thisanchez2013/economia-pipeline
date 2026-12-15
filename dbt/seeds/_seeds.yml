@@ -1,0 +1,16 @@
+seeds:
+  - name: bcb_series
+    description: Catálogo das séries do SGS que o pipeline coleta (espelha extract/series.py).
+    config:
+      column_types:
+        codigo: integer
+    columns:
+      - name: codigo
+        description: Código da série no SGS do Banco Central.
+        data_tests:
+          - unique
+          - not_null
+      - name: nome
+        data_tests:
+          - unique
+          - not_null

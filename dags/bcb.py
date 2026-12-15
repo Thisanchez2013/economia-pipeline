@@ -1,7 +1,10 @@
 """DAGs das séries do Banco Central (SGS).
 
-As DAGs são finas: toda a lógica fica em extract/, que é Python puro e testado
-com Pytest. Aqui só definimos agenda, retentativas e a ordem das tarefas.
+Fluxo: criar_tabelas -> carregar_<série> (uma tarefa por série) -> dbt_build
+
+As DAGs são finas: a extração fica em extract/ (Python puro, testado com Pytest)
+e as transformações em dbt/ (SQL, testado pelo dbt). Aqui só definimos agenda,
+retentativas e a ordem das tarefas.
 """
 
 from datetime import timedelta
@@ -39,10 +42,23 @@ def carregar(codigo: int, historico: bool) -> int:
     return carregar_series([codigo], historico=historico)[codigo]
 
 
+@task.bash(retries=1)
+def dbt_build() -> str:
+    # Roda os modelos e todos os testes de qualidade do dbt.
+    # Se um teste falhar, a tarefa falha e o problema aparece no Airflow.
+    # Caminhos e conexão vêm das variáveis DBT_* do docker-compose.yml.
+    return '"$DBT_BIN" build'
+
+
 def _montar_dag(historico: bool) -> None:
     tabelas = criar_tabelas()
-    for serie in SERIES:
-        tabelas >> carregar.override(task_id=f"carregar_{serie.nome}")(serie.codigo, historico)
+    cargas = [
+        carregar.override(task_id=f"carregar_{serie.nome}")(serie.codigo, historico)
+        for serie in SERIES
+    ]
+    tabelas >> cargas
+    # Só transforma depois que todas as séries foram carregadas.
+    cargas >> dbt_build()
 
 
 @dag(

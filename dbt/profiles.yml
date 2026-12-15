@@ -1,0 +1,14 @@
+# Conexão do dbt com o Postgres do projeto.
+# Fora do Docker: localhost:5433 (padrão). Dentro do Airflow: postgres:5432 (variáveis do compose).
+economia:
+  target: dev
+  outputs:
+    dev:
+      type: postgres
+      host: "{{ env_var('DBT_HOST', 'localhost') }}"
+      port: "{{ env_var('DBT_PORT', '5433') | int }}"
+      user: "{{ env_var('POSTGRES_USER', 'economia') }}"
+      password: "{{ env_var('POSTGRES_PASSWORD', 'economia') }}"
+      dbname: "{{ env_var('POSTGRES_DB', 'economia') }}"
+      schema: analytics
+      threads: 4

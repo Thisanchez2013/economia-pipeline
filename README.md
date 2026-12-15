@@ -1,26 +1,58 @@
 # 💰 Economia Pipeline
 
-> 🚧 Em desenvolvimento. Acompanhe o planejamento em [docs/PLANEJAMENTO.md](docs/PLANEJAMENTO.md).
+Pipeline de dados que coleta todo dia útil os indicadores econômicos oficiais do Banco Central (Selic, CDI, IPCA, dólar e poupança), modela tudo com dbt, verifica a qualidade dos dados e publica um dashboard com o panorama da economia e um simulador de investimentos.
 
-Pipeline de dados que coleta diariamente indicadores econômicos (Selic, CDI, IPCA, dólar) e dados de fundos de investimento de fontes oficiais brasileiras, modela tudo com dbt e publica um dashboard interativo.
+> 🗺️ Próximos passos: fundos de investimento (CVM), Tesouro Direto, CI e dashboard público. Veja o [planejamento](docs/PLANEJAMENTO.md).
 
 > ⚠️ Projeto educacional. Não é recomendação de investimento.
 
 ## 🏗️ Arquitetura
 
-<!-- Substituir pelo diagrama em docs/arquitetura.png -->
+```mermaid
+flowchart LR
+    BCB[("🏦 API do<br/>Banco Central")]
 
+    subgraph Airflow["⏰ Airflow · dias úteis às 20h"]
+        direction LR
+        EXT["🐍 Extração<br/>extract/"]
+        DBT["🧱 dbt build<br/>modelos + 51 testes"]
+        EXT --> DBT
+    end
+
+    subgraph PG["🐘 PostgreSQL"]
+        direction TB
+        RAW[("raw")] --> STG[("staging")] --> INT[("intermediate")] --> MART[("marts")]
+    end
+
+    BCB -->|"JSON"| EXT
+    EXT -->|"upsert idempotente"| RAW
+    DBT -.->|"transforma"| STG
+    MART --> DASH["📊 Dashboard<br/>Streamlit"]
 ```
-Banco Central / CVM / Tesouro → Python → Airflow → PostgreSQL → dbt → Streamlit
-```
+
+Tudo roda em contêineres Docker e sobe com um único `docker compose up`.
 
 ## 🛠️ Tecnologias
 
-`Python` `Apache Airflow` `PostgreSQL` `dbt` `Streamlit` `Docker` `Pytest`
+`Python` `Apache Airflow` `PostgreSQL` `dbt` `Streamlit` `Plotly` `Docker` `Pytest`
 
 ## 📊 Dashboard
 
-<!-- Prints e link do dashboard público -->
+Disponível em **http://localhost:8501** depois do `docker compose up`.
+
+### 📈 Panorama econômico
+- Meta Selic, IPCA de 12 meses, juro real e dólar, com a variação de cada um
+- Juros x inflação ao longo do tempo, juro real mês a mês e cotação do dólar
+- Filtro de período: 1 ano, 5 anos, 10 anos ou desde 2000
+
+![Página Panorama econômico: Selic, IPCA de 12 meses, juro real e dólar](docs/img/panorama.png)
+
+### 🧮 Simulador histórico
+- Quanto um valor aplicado em um mês do passado teria virado no **CDI** e na **poupança**
+- Quanto seria preciso no fim do período só para **empatar com a inflação**
+- Ganho real de cada investimento e evolução do saldo mês a mês
+
+![Página Simulador histórico: R$ 1.000 de jan/2016 a nov/2026 no CDI e na poupança](docs/img/simulador.png)
 
 ## ▶️ Como rodar
 
@@ -38,8 +70,9 @@ docker compose up -d
 Depois:
 
 1. Abra o Airflow em **http://localhost:8080** (usuário `airflow`, senha `airflow`).
-2. Ative e dispare a DAG **`bcb_carga_historica`** para carregar todo o histórico (~35 mil linhas).
+2. Ative e dispare a DAG **`bcb_carga_historica`** para carregar todo o histórico (~35 mil linhas) e construir as tabelas do dbt.
 3. Ative a DAG **`bcb_sgs_diario`**: ela roda sozinha nos dias úteis às 20h e busca só os dados novos.
+4. Abra o dashboard em **http://localhost:8501**.
 
 ### DAGs
 
@@ -69,6 +102,9 @@ uv run python -m extract.load              # só os dados novos
 cd dbt
 uv run dbt build --profiles-dir .          # modelos + testes de qualidade
 uv run dbt docs generate --profiles-dir . && uv run dbt docs serve --profiles-dir .  # documentação
+cd ..
+
+uv run streamlit run dashboard/app.py      # dashboard em http://localhost:8501
 ```
 
 ## 🧱 Modelagem (dbt)
@@ -98,10 +134,13 @@ Os dados passam por três camadas, cada uma em um schema do Postgres:
 ## 🧪 Testes
 
 ```bash
-uv run pytest                       # unitários + integração (precisa do Postgres rodando)
+uv sync --all-groups                # instala também dbt e dashboard
+uv run pytest                       # unitários + integração (precisa do Postgres e dos marts)
 uv run pytest -m "not integracao"   # só unitários
 uv run ruff check .                 # lint
 ```
+
+Os testes do dashboard usam o `AppTest` do Streamlit: abrem as duas páginas com os dados reais, sem navegador, e falham se alguma der erro.
 
 Os testes das DAGs precisam do Airflow, então rodam dentro do contêiner:
 
@@ -124,6 +163,8 @@ docker compose run --rm --no-deps -v "$(pwd):/opt/airflow/project" -w /opt/airfl
 - **dbt num ambiente Python separado** dentro da imagem do Airflow, para as dependências dos dois não entrarem em conflito.
 - **Taxas compostas, não somadas.** Rendimentos mensais e de 12 meses multiplicam os fatores, `(1 + r₁) × (1 + r₂) − 1`, e o juro real usa a fórmula de Fisher em vez de "CDI − IPCA".
 - **Dia útil = dia com CDI publicado.** Assim o calendário já considera os feriados bancários, sem precisar manter uma lista de feriados.
+- **O dashboard só lê os marts.** Nenhuma regra de negócio é recalculada na interface. A conta do simulador fica em `dashboard/simulacao.py`, separada do Streamlit e testada com Pytest.
+- **O simulador só usa meses fechados** e com IPCA divulgado, para não comparar um mês parcial de CDI com a inflação.
 
 Mais detalhes em [docs/PLANEJAMENTO.md](docs/PLANEJAMENTO.md).
 

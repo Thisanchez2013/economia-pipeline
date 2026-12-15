@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# Um push novo na mesma branch cancela a execução anterior, que ficou obsoleta.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Lint, testes e dbt
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # Postgres temporário, na mesma porta do ambiente local (5433)
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: economia
+          POSTGRES_PASSWORD: economia
+          POSTGRES_DB: economia
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U economia"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Falha (em vez de pular) se algum teste de integração não encontrar o banco
+      EXIGIR_INTEGRACAO: "1"
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # Versão completa: o setup-uv não publica tags curtas (v10)
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+
+      - name: Instalar dependências
+        run: uv sync --all-groups --frozen
+
+      - name: Lint (Ruff)
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Testes unitários
+        run: uv run pytest -m "not integracao" -v
+
+      - name: Carregar amostra de dados do BCB
+        # Amostra fixa em tests/fixtures: o CI não depende da API do Banco Central.
+        run: uv run python -m scripts.carregar_amostra
+
+      - name: dbt build (modelos + testes de qualidade)
+        working-directory: dbt
+        run: uv run dbt build --profiles-dir .
+
+      - name: Testes de integração (banco e dashboard)
+        run: uv run pytest -m integracao -v
+
+  docker:
+    name: Imagens Docker e DAGs
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Construir imagens (Airflow + dbt e dashboard)
+        run: docker compose build
+
+      # Ao ler as DAGs, o Airflow 3 se conecta ao próprio banco de metadados.
+      # Os testes das DAGs não precisam do banco de dados do projeto.
+      - name: Preparar o banco interno do Airflow
+        run: |
+          docker compose up -d --wait airflow-postgres
+          docker compose run --rm --no-deps airflow-init
+
+      - name: Testes das DAGs (dentro da imagem do Airflow)
+        run: >
+          docker compose run --rm --no-deps
+          -v "$PWD:/opt/airflow/project" -w /opt/airflow/project
+          airflow-scheduler
+          bash -c "pip install -q pytest responses && python -m pytest -p no:cacheprovider -v tests/test_dags.py"

@@ -303,7 +303,7 @@ economia-pipeline/
 ### Fase 5 — v2.0
 - [ ] Fundos da CVM (cadastro + informe diário), Tesouro Direto
 - [ ] Página Ranking de fundos
-- [ ] CI com GitHub Actions (Ruff, Pytest, `dbt build` em banco de teste)
+- [x] CI com GitHub Actions (Ruff, Pytest, `dbt build` em banco de teste, imagens Docker e DAGs) *(15/12/2026)*
 - [ ] Deploy público (decisão D9)
 
 ---

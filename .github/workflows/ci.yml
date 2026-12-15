@@ -43,7 +43,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@v10
+      # Versão completa: o setup-uv não publica tags curtas (v10)
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.12"
           enable-cache: true
@@ -80,6 +81,13 @@ jobs:
 
       - name: Construir imagens (Airflow + dbt e dashboard)
         run: docker compose build
+
+      # Ao ler as DAGs, o Airflow 3 se conecta ao próprio banco de metadados.
+      # Os testes das DAGs não precisam do banco de dados do projeto.
+      - name: Preparar o banco interno do Airflow
+        run: |
+          docker compose up -d --wait airflow-postgres
+          docker compose run --rm --no-deps airflow-init
 
       - name: Testes das DAGs (dentro da imagem do Airflow)
         run: >

@@ -50,6 +50,19 @@ def carregar_serie(
     return total
 
 
+def carregar_series(codigos: list[int] | None = None, historico: bool = False) -> dict[int, int]:
+    """Carrega as séries pedidas (padrão: todas). Retorna {codigo: linhas gravadas}.
+
+    É o ponto de entrada usado tanto pelo terminal quanto pelas DAGs do Airflow.
+    """
+    series = [buscar_serie(c) for c in codigos] if codigos else list(SERIES)
+    hoje = date.today()
+    sessao = bcb.criar_sessao()
+    with db.conectar() as conn:
+        db.criar_tabelas(conn)
+        return {s.codigo: carregar_serie(conn, s, hoje, historico, sessao) for s in series}
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Carrega séries do Banco Central no Postgres")
     parser.add_argument("--historico", action="store_true", help="recarrega todo o histórico")
@@ -59,14 +72,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    series = [buscar_serie(c) for c in args.series] if args.series else list(SERIES)
-    hoje = date.today()
-    sessao = bcb.criar_sessao()
-
-    with db.conectar() as conn:
-        db.criar_tabelas(conn)
-        for serie in series:
-            carregar_serie(conn, serie, hoje, args.historico, sessao)
+    carregar_series(args.series, args.historico)
 
 
 if __name__ == "__main__":
